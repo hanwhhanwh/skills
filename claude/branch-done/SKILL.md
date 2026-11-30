@@ -1,6 +1,6 @@
 ---
 name: branch-done
-description: 현재 브랜치 작업을 끝냅니다. 변경을 순차적으로 커밋하고 PR 메시지를 작성해 push한 뒤, GitHub 저장소이고 gh가 있으면 PR 생성, 병합, 브랜치 정리까지 합니다. 마지막으로 작업 내역, 채팅 기록, 대화록, 압축한 세션 transcript를 지정한 폴더에 저장합니다.
+description: 현재 브랜치 작업을 끝냅니다. 변경을 순차적으로 커밋하고 PR 메시지를 작성해 push한 뒤, GitHub(gh)·GitLab(glab)·Gitea(API) 저장소이면 PR(MR) 생성, 병합, 브랜치 정리까지 합니다. 마지막으로 작업 내역, 채팅 기록, 대화록, 압축한 세션 transcript를 지정한 폴더에 저장합니다.
 argument-hint: <저장할 폴더>
 disable-model-invocation: true
 ---
@@ -9,15 +9,23 @@ disable-model-invocation: true
 
 ## 사전 점검
 
-폴더, 브랜치, 원격 저장소 확인(아래 첫 세 항목)에 실패하면 아무 작업도 하지 않고 이유를 보고한 뒤 멈춥니다. GitHub·gh 조건은 PR 단계만 건너뛰게 할 뿐 멈추지 않습니다.
+폴더, 브랜치, 원격 저장소 확인(아래 첫 세 항목)에 실패하면 아무 작업도 하지 않고 이유를 보고한 뒤 멈춥니다. 호스팅·도구 조건은 PR 단계만 건너뛰게 할 뿐 멈추지 않습니다.
 
 - 인자가 없으면 저장할 폴더를 요청합니다. 폴더가 없으면 추측해서 만들지 말고 사용자에게 확인합니다.
 - `git branch --show-current`로 브랜치명(`<브랜치>`)을 구합니다. 비어 있거나(detached HEAD) 기본 브랜치이면 멈춥니다. 파일명에는 브랜치명의 `/`를 `-`로 바꿔 씁니다.
 - 기본 브랜치(`<기본>`)는 `git symbolic-ref --short refs/remotes/origin/HEAD`에서 `origin/`을 뗀 값으로 정하고, 구할 수 없으면 `main`을 씁니다. `origin` 원격이 없으면 멈춥니다.
-- PR 단계 수행 여부(`<PR 진행>`)를 정합니다. 아래 조건을 모두 만족할 때만 PR 단계(6·7단계)를 수행하고, 하나라도 맞지 않으면 그 이유를 기록해 두고 PR 단계만 건너뜁니다.
-  - `git remote get-url origin`이 `github.com`을 가리킵니다.
-  - `gh`가 설치되어 있고 `gh auth status`로 로그인이 확인됩니다.
-- `<PR 진행>`이면 이 브랜치에 이미 열린 PR이 있는지 `gh pr view --json number,state,url`로 확인합니다. 열린 PR이 있으면 새로 만들지 않고 그 PR을 갱신·병합 대상으로 씁니다. 이미 병합되었거나 닫힌 PR만 있으면 사용자에게 확인합니다.
+- `git remote get-url origin`(`<원격 URL>`)의 호스트로 호스팅 종류(`<호스팅>`)와 PR 단계 수행 여부(`<PR 진행>`)를 정합니다. 아래 순서로 판별하며, 해당 호스팅의 조건이 맞지 않으면 그 이유를 기록해 두고 PR 단계(6·7단계)만 건너뜁니다.
+  - GitHub: 호스트가 `github.com`입니다. `gh`가 설치되어 있고 `gh auth status`로 로그인이 확인되어야 합니다.
+  - GitLab: 호스트가 `gitlab.com`이거나, `glab auth status --hostname <호스트>`로 로그인이 확인되는 호스트입니다. `glab`이 설치되어 있고 로그인되어 있어야 합니다.
+  - Gitea: 위에 해당하지 않으면 `python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" check "<원격 URL>"`을 실행합니다. 성공하면 Gitea이고 API 인증과 저장소 접근까지 확인된 것입니다. 실패하면 출력된 이유를 기록합니다. 인증은 `GITEA_TOKEN` 환경변수가 있으면 토큰으로, 없으면 git에 저장된 자격 증명으로 합니다.
+  - 그 밖의 호스트: PR 단계를 건너뜁니다.
+- `<PR 진행>`이면 이 브랜치에 이미 열린 PR이 있는지 확인합니다(GitLab은 MR이지만 이하 PR로 통칭).
+  - GitHub: `gh pr view --json number,state,url`
+  - GitLab: `glab mr list --source-branch <브랜치> --all -F json`
+  - Gitea: `python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" find "<원격 URL>" <브랜치>` (없으면 아무것도 출력하지 않습니다)
+
+  열린 PR이 있으면 새로 만들지 않고 그 PR을 갱신·병합 대상으로 씁니다. 이미 병합되었거나 닫힌 PR만 있으면 사용자에게 확인합니다.
+- `<호스팅>`이 Gitea이면 원격에 접속하는 git 명령(push, pull, ls-remote)은 모두 `python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" git <git 인자...>` 형태로 실행합니다. 인증 오류가 나면 0~2초 무작위로 기다렸다가 최대 3회 재시도하며, 입력 창은 띄우지 않습니다. `gitea.py`의 API 호출도 인증 오류(HTTP 401·403)에 같은 방식으로 재시도합니다.
 - 시작 시각을 `<yyyymmdd>_<hhnn>`(로컬 시간, 예: `20261125_1034`)으로 한 번만 구해 모든 단계에서 같은 값을 씁니다.
 - 11·12단계에서 만들 파일이 이미 있으면 덮어써도 되는지 미리 한 번에 확인합니다. 2·8단계 문서는 덮어쓰지 않고 갱신하며, 10단계는 스크립트가 항상 새로 씁니다.
 
@@ -52,27 +60,44 @@ korean-review와 chat-history 스킬은 호출하지 않습니다. 이 스킬에
 3. PR 메시지 교정 — `${CLAUDE_SKILL_DIR}/references/korean-review.md`를 읽고 그 규칙과 절차에 따라 `<브랜치>-pr.md`를 교정합니다. 그 문서의 '교정 대상' 절에 들어갈 값은 이 단계의 대상 파일입니다.
 4. **확인 2:** 아래 내용을 한 번에 보여 주고 승인을 받습니다. 승인하지 않으면 여기서 멈추고, 이미 만든 커밋과 `-pr.md`는 그대로 둡니다.
    - push할 원격 저장소와 브랜치, 커밋 목록
-   - `<PR 진행>`이면 PR 제목과 본문(`-pr.md` 내용), 대상 브랜치(`<기본>`), 병합 방식(`--merge`), 병합 후 삭제할 로컬·원격 브랜치
+   - `<PR 진행>`이면 호스팅 종류, PR 제목과 본문(`-pr.md` 내용), 대상 브랜치(`<기본>`), 병합 방식(merge commit), 병합 후 삭제할 로컬·원격 브랜치
    - `<PR 진행>`이 아니면 PR 단계를 건너뛰는 이유
-5. 브랜치 push — `git push -u origin <브랜치>`. 강제 push(`--force`)는 하지 않습니다. 거부되면 멈추고 보고합니다.
+5. 브랜치 push — `git push -u origin <브랜치>`(Gitea는 `gitea.py git`으로 실행). 강제 push(`--force`)는 하지 않습니다. 거부되면 멈추고 보고합니다.
    - push 직후 8단계에서 쓸 정보(`git log <기본>..HEAD`, `git diff --stat <기본>...HEAD`)를 확보해 둡니다.
 
-### B. PR (GitHub 저장소이고 gh가 있을 때만)
+### B. PR (`<PR 진행>`일 때만)
 
 `<PR 진행>`이 아니면 6·7단계를 건너뛰고 8단계로 갑니다. 브랜치는 그대로 두고, 보고에 PR을 직접 만들어야 한다고 적습니다.
 
-6. PR 생성 — `-pr.md`의 첫 줄(`# ` 제외)을 제목으로, 둘째 줄부터를 본문으로 씁니다.
+6. PR 생성 — `-pr.md`의 첫 줄(`# ` 제외)을 제목으로, 둘째 줄부터를 본문으로 씁니다. 끝나면 PR 번호와 URL을 확보해 둡니다.
+   - GitHub:
 
-   ```bash
-   tail -n +2 "<폴더>/<브랜치>-pr.md" | gh pr create --base <기본> --head <브랜치> --title "<PR 제목>" --body-file -
-   ```
+     ```bash
+     tail -n +2 "<폴더>/<브랜치>-pr.md" | gh pr create --base <기본> --head <브랜치> --title "<PR 제목>" --body-file -
+     ```
 
-   이미 열린 PR이 있으면 `gh pr edit <번호> --title "<PR 제목>" --body-file -`로 제목과 본문을 갱신합니다. PR 번호와 URL을 확보해 둡니다.
+     이미 열린 PR이 있으면 `gh pr edit <번호> --title "<PR 제목>" --body-file -`로 제목과 본문을 갱신합니다.
+   - GitLab:
+
+     ```bash
+     glab mr create --source-branch <브랜치> --target-branch <기본> --title "<PR 제목>" --description "$(tail -n +2 "<폴더>/<브랜치>-pr.md")" --yes
+     ```
+
+     이미 열린 MR이 있으면 `glab mr update <번호> --title "<PR 제목>" --description "$(tail -n +2 "<폴더>/<브랜치>-pr.md")"`로 갱신합니다.
+   - Gitea: 열린 PR이 있으면 갱신하고 없으면 만듭니다. 출력 JSON의 `number`, `url`을 씁니다.
+
+     ```bash
+     python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" pr "<원격 URL>" <기본> <브랜치> "<폴더>/<브랜치>-pr.md"
+     ```
 7. 병합과 정리
-   - `gh pr merge <번호> --merge`로 병합합니다. CI 실패, 리뷰 필요, 충돌 때문에 병합할 수 없으면 `--admin` 등으로 우회하지 말고 이 단계를 멈춘 뒤 8단계로 갑니다.
+   - merge commit 방식으로 병합합니다. CI 실패, 리뷰 필요, 충돌 때문에 병합할 수 없으면 `--admin` 등으로 우회하지 말고 이 단계를 멈춘 뒤 8단계로 갑니다.
+     - GitHub: `gh pr merge <번호> --merge`
+     - GitLab: `glab mr merge <번호> --yes` 실행 후 `glab mr view <번호> -F json`의 `state`가 `merged`인지 확인합니다. 파이프라인 대기로 자동 병합만 예약되었거나 병합되지 않았으면 병합하지 못한 것으로 보고 멈춥니다.
+     - Gitea: `python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" merge "<원격 URL>" <번호>`. 스크립트가 병합 완료까지 확인하며, 실패하면 이유를 출력하고 0이 아닌 값으로 끝납니다.
    - `git switch <기본>` 후 `git pull --ff-only`로 최신화합니다.
    - `git branch -d <브랜치>`로 로컬 브랜치를 지웁니다. 병합되지 않았다고 거부되면 `-D`로 강제하지 말고 보고합니다.
-   - `git push origin --delete <브랜치>`로 원격 브랜치를 지웁니다. GitHub 설정으로 이미 지워졌으면 건너뜁니다.
+   - `git ls-remote --exit-code --heads origin <브랜치>`로 원격 브랜치가 남아 있는지 확인하고, 남아 있으면 `git push origin --delete <브랜치>`로 지웁니다. 저장소 설정으로 이미 지워졌으면 건너뜁니다.
+   - Gitea이면 위 git 명령 중 원격에 접속하는 것(pull, ls-remote, push)을 `gitea.py git`으로 실행합니다.
 
 ### C. 기록
 
