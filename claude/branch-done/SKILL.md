@@ -15,7 +15,7 @@ disable-model-invocation: true
 - `git branch --show-current`로 브랜치명(`<브랜치>`)을 구합니다. 비어 있거나(detached HEAD) 기본 브랜치이면 멈춥니다. 파일명에는 브랜치명의 `/`를 `-`로 바꿔 씁니다.
 - 기본 브랜치(`<기본>`)는 `git symbolic-ref --short refs/remotes/origin/HEAD`에서 `origin/`을 뗀 값으로 정하고, 구할 수 없으면 `main`을 씁니다. `origin` 원격이 없으면 멈춥니다.
 - `git remote get-url origin`(`<원격 URL>`)의 호스트로 호스팅 종류(`<호스팅>`)와 PR 단계 수행 여부(`<PR 진행>`)를 정합니다. 아래 순서로 판별하며, 해당 호스팅의 조건이 맞지 않으면 그 이유를 기록해 두고 PR 단계(6·7단계)만 건너뜁니다.
-  - GitHub: 호스트가 `github.com`입니다. `gh`가 설치되어 있고 `gh auth status`로 로그인이 확인되어야 합니다.
+  - GitHub: 호스트가 `github.com`입니다. `gh`가 설치되어 있고 `gh auth status`로 로그인이 확인되어야 합니다. `gh`가 PATH에 없으면 `C:/Program Files/GitHub CLI/gh.exe`를 쓰며, 이후 단계의 `gh` 명령도 모두 이 경로로 실행합니다. 둘 다 없으면 설치되지 않은 것으로 봅니다.
   - GitLab: 호스트가 `gitlab.com`이거나, `glab auth status --hostname <호스트>`로 로그인이 확인되는 호스트입니다. `glab`이 설치되어 있고 로그인되어 있어야 합니다.
   - Gitea: 위에 해당하지 않으면 `python "${CLAUDE_SKILL_DIR}/scripts/gitea.py" check "<원격 URL>"`을 실행합니다. 성공하면 Gitea이고 API 인증과 저장소 접근까지 확인된 것입니다. 실패하면 출력된 이유를 기록합니다. 인증은 `GITEA_TOKEN` 환경변수가 있으면 토큰으로, 없으면 git에 저장된 자격 증명으로 합니다.
   - 그 밖의 호스트: PR 단계를 건너뜁니다.
